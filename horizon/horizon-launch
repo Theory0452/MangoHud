@@ -16,6 +16,13 @@ if [ "$#" -eq 0 ]; then
     exit 1
 fi
 
+# If the always-on overlay (horizon-overlay.service) is already running in
+# Game Mode, it draws the horizon on top of everything; don't add a second
+# one inside the game or start a competing gyro script.
+if systemctl --user is-active --quiet horizon-overlay.service 2>/dev/null; then
+    exec "$@"
+fi
+
 # Run with the host's python, outside Steam's runtime environment.
 env -u LD_PRELOAD -u PYTHONHOME -u PYTHONPATH \
     /usr/bin/python3 -u "$GYRO_SCRIPT" > "$LOG" 2>&1 &

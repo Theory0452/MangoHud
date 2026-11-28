@@ -1,0 +1,21 @@
+[Unit]
+Description=Horizon overlay: car-sickness horizon on top of every game
+Documentation=file://%h/.local/share/mangohud-horizon/README.md
+After=graphical-session.target horizon-gyro.service
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/horizon-overlay
+# DISPLAY etc. of gamescope's Xwayland, written by the gamescope session
+# (the same file Steam's mangoapp uses).
+EnvironmentFile=%t/gamescope-environment
+# Must talk to gamescope's Xwayland, never a desktop Wayland session.
+UnsetEnvironment=WAYLAND_DISPLAY
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+# Game Mode only (not desktop mode).
+WantedBy=gamescope-session.target

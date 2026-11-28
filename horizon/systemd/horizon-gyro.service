@@ -1,0 +1,18 @@
+[Unit]
+Description=Horizon overlay: Steam Deck gyro reader
+Documentation=file://%h/.local/share/mangohud-horizon/README.md
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+# Host python, reading the Deck's motion sensors from /dev/hidraw.
+ExecStart=/usr/bin/python3 -u %h/.local/share/mangohud-horizon/gyro_to_mangohud.py
+# Steam may not have woken the controller yet at session start; retry.
+Restart=always
+RestartSec=5
+TimeoutStopSec=5
+
+[Install]
+# Game Mode only (not desktop mode).
+WantedBy=gamescope-session.target

@@ -1,0 +1,55 @@
+#!/bin/sh
+# Control the always-on horizon overlay (Game Mode services).
+#
+#   horizon-ctl recalibrate   treat the way you're holding the Deck now as level
+#   horizon-ctl on            start the overlay now and at every Game Mode start
+#   horizon-ctl off           stop it and don't start it with Game Mode
+#   horizon-ctl toggle        on <-> off
+#   horizon-ctl status        show whether it's running
+#
+# Tip: add this script to Steam as a non-Steam game with launch options
+# such as "recalibrate" or "toggle" to use it from Game Mode.
+
+SERVICES="horizon-gyro.service horizon-overlay.service"
+
+notify() {
+    echo "$1"
+    command -v notify-send >/dev/null 2>&1 && notify-send -a "Horizon overlay" "$1" 2>/dev/null || true
+}
+
+case "${1:-status}" in
+    recalibrate)
+        # The gyro script calibrates "level" during its first 3 seconds.
+        notify "Recalibrating: hold the Deck in your playing position for 3 seconds"
+        systemctl --user restart horizon-gyro.service
+        sleep 4
+        notify "Horizon recalibrated"
+        ;;
+    on)
+        systemctl --user enable $SERVICES >/dev/null 2>&1
+        systemctl --user start $SERVICES
+        notify "Horizon overlay on (hold the Deck level for 3 seconds)"
+        ;;
+    off)
+        systemctl --user disable $SERVICES >/dev/null 2>&1
+        systemctl --user stop $SERVICES
+        notify "Horizon overlay off"
+        ;;
+    toggle)
+        if systemctl --user is-active --quiet horizon-overlay.service; then
+            exec "$0" off
+        else
+            exec "$0" on
+        fi
+        ;;
+    status)
+        for s in $SERVICES; do
+            printf '%-26s %s (%s at Game Mode start)\n' "$s" \
+                "$(systemctl --user is-active $s)" "$(systemctl --user is-enabled $s 2>/dev/null || echo not installed)"
+        done
+        ;;
+    *)
+        echo "usage: $(basename "$0") recalibrate|on|off|toggle|status" >&2
+        exit 1
+        ;;
+esac

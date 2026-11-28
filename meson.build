@@ -246,7 +246,7 @@ elif sizeof_ptr == 4
   pre_args += '-DMANGOHUD_ARCH="32bit"'
 endif
 
-if get_option('mangoapp')
+if get_option('mangoapp') or get_option('horizon_overlay')
   imgui_options += [
     'opengl=enabled',
     'glfw=enabled',
@@ -289,7 +289,7 @@ else
   windows_deps = null_dep
 endif
 
-if get_option('mangoapp')
+if get_option('mangoapp') or get_option('horizon_overlay')
   glfw3_dep = dependency('glfw3')
 endif
 

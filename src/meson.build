@@ -51,6 +51,7 @@ util_files = files(
 vklayer_files = files(
   'hud_elements.cpp',
   'overlay.cpp',
+  'horizon.cpp',
   'overlay_params.cpp',
   'font.cpp',
   'keybinds.cpp',
@@ -293,6 +294,18 @@ if get_option('mangoapp')
     install_tag : 'mangoapp',
     link_with: mangohud_static_lib,
     link_args : link_args,
+    install : true
+  )
+endif
+
+if get_option('horizon_overlay')
+  # Standalone gamescope overlay that draws only the car-sickness horizon.
+  executable(
+    'horizon-overlay',
+    files('app/horizon_overlay.cpp', 'horizon.cpp'),
+    dependencies : [ dearimgui_dep, glfw3_dep, dep_x11 ],
+    include_directories : [inc_common],
+    install_tag : 'horizon',
     install : true
   )
 endif
