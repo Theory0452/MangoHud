@@ -42,7 +42,18 @@ gamescope external overlay, like Steam's performance overlay, and gamescope
 shows only one of those at a time: **keep Steam's performance overlay off.**
 
 Hold the Deck in your playing position for ~3 seconds after Game Mode
-starts; that's when "level" is calibrated. To control it:
+starts; that's when "level" is calibrated.
+
+### Quick Access menu (Decky plugin)
+
+If [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) is
+installed, `install.sh` also installs a **Horizon** plugin (source in
+`horizon/decky/`). Open the Quick Access menu (`...`) > Decky > Horizon for:
+
+- an on/off switch (also controls whether it starts with Game Mode),
+- **Recalibrate level**: hold the Deck the way you're playing and press it.
+
+### From a terminal
 
 ```sh
 horizon-ctl recalibrate   # treat the current position as level

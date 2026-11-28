@@ -1,0 +1,11 @@
+{
+  "name": "Horizon",
+  "author": "theory0452",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["accessibility", "motion sickness"],
+    "description": "KineStop-style car-sickness horizon on top of every game, driven by the Steam Deck's motion sensors.",
+    "image": ""
+  }
+}

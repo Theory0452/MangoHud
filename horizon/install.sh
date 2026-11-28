@@ -21,6 +21,7 @@ LAYER_DIR="$PREFIX/share/vulkan/implicit_layer.d"
 UNIT_DIR="$HOME/.config/systemd/user"
 CONFIG="$HOME/.config/MangoHud/horizon.conf"
 SERVICES="horizon-gyro.service horizon-overlay.service"
+DECKY_PLUGIN="horizon-overlay"
 
 say() { printf '\n==> %s\n' "$*"; }
 
@@ -36,6 +37,7 @@ uninstall() {
            "$LAYER_DIR/MangoHud.x86_64.json" "$LAYER_DIR/MangoHud.x86.json"
     rm -rfv "$PREFIX/lib/mangohud" "$PREFIX/lib32/mangohud" "$SHARE_DIR"
     rm -fv "$PREFIX/lib/i386-linux-gnu" "$PREFIX/lib/x86_64-linux-gnu"
+    rm -rfv "$HOME/homebrew/plugins/$DECKY_PLUGIN"
     echo "Left in place: $CONFIG (your settings) and the '$CONTAINER' container."
     echo "Remove Steam launch options / non-Steam shortcuts that use horizon-* yourself."
 }
@@ -121,6 +123,25 @@ install_services() {
     fi
 }
 
+install_decky_plugin() {
+    local plugins="$HOME/homebrew/plugins"
+    if [ ! -d "$plugins" ]; then
+        echo "Decky Loader not found; skipping the Quick Access plugin."
+        return
+    fi
+    say "Building and installing the Decky plugin"
+    in_box sh -c "cd '$REPO/horizon/decky' &&
+        { command -v pnpm >/dev/null || sudo pacman -S --noconfirm --needed nodejs pnpm >/dev/null; } &&
+        pnpm install --reporter=silent && pnpm build >/dev/null"
+    local dest="$plugins/$DECKY_PLUGIN"
+    rm -rf "$dest"
+    mkdir -p "$dest"
+    cp -r "$REPO/horizon/decky/dist" "$dest/"
+    cp "$REPO/horizon/decky/main.py" "$REPO/horizon/decky/plugin.json" \
+       "$REPO/horizon/decky/package.json" "$dest/"
+    echo "Installed to $dest (restart Decky or Game Mode to load it)."
+}
+
 if [ "${1:-}" = "--uninstall" ]; then
     uninstall
     exit 0
@@ -130,6 +151,7 @@ ensure_container
 build_and_install
 install_scripts
 install_services
+install_decky_plugin
 
 say "Done"
 cat <<EOF
