@@ -1,0 +1,39 @@
+#!/bin/sh
+# Launch a game with the horizon MangoHud build AND the gyro script.
+# Works in both Game Mode and desktop mode.
+#
+# Steam launch options:  /home/deck/.local/bin/horizon-launch %command%
+#
+# Hold the Deck in your normal playing position for the first ~3 seconds
+# after launching; that's when the gyro script calibrates "level".
+
+HORIZON_DIR="$HOME/.local/share/mangohud-horizon"
+GYRO_SCRIPT="$HORIZON_DIR/gyro_to_mangohud.py"
+LOG="/tmp/horizon-gyro.log"
+
+if [ "$#" -eq 0 ]; then
+    echo "Usage: $(basename "$0") <program>"
+    exit 1
+fi
+
+# Run with the host's python, outside Steam's runtime environment.
+env -u LD_PRELOAD -u PYTHONHOME -u PYTHONPATH \
+    /usr/bin/python3 -u "$GYRO_SCRIPT" > "$LOG" 2>&1 &
+GYRO_PID=$!
+
+# Stop the gyro script when the game exits. It catches SIGTERM and
+# removes /tmp/mangohud_custom so the overlay doesn't stay frozen.
+cleanup() {
+    kill -TERM "$GYRO_PID" 2>/dev/null
+    wait "$GYRO_PID" 2>/dev/null
+}
+trap cleanup EXIT INT TERM
+
+# Use our own MangoHud config (horizon only, no stats). This also stops the
+# game from inheriting the MANGOHUD_CONFIGFILE that Steam sets in Game
+# Mode for its performance overlay, which could contain no_display.
+export MANGOHUD_CONFIGFILE="$HOME/.config/MangoHud/horizon.conf"
+
+"$HOME/.local/bin/mangohud" "$@"
+status=$?
+exit $status
