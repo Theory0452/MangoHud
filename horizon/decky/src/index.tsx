@@ -166,7 +166,7 @@ function Content() {
       if (on) {
         setCountdown(3);
         toaster.toast({
-          title: "Horizon overlay on",
+          title: "DeckLevel on",
           body: "Hold the Deck in your playing position for 3 seconds",
         });
       }
@@ -192,11 +192,11 @@ function Content() {
 
   if (status && !status.installed) {
     return (
-      <PanelSection title="Horizon">
+      <PanelSection title="DeckLevel">
         <PanelSectionRow>
           <div>
             The overlay program is missing from the plugin folder. Reinstall
-            the Horizon plugin.
+            the DeckLevel plugin.
           </div>
         </PanelSectionRow>
       </PanelSection>
@@ -217,7 +217,7 @@ function Content() {
 
   return (
     <>
-    <PanelSection title="Horizon">
+    <PanelSection title="DeckLevel">
       <PanelSectionRow>
         <ToggleField
           label="Car-sickness horizon"
@@ -250,8 +250,8 @@ function Content() {
 }
 
 export default definePlugin(() => ({
-  name: "Horizon",
-  titleView: <div className={staticClasses.Title}>Horizon</div>,
+  name: "DeckLevel",
+  titleView: <div className={staticClasses.Title}>DeckLevel</div>,
   content: <Content />,
   icon: <FaWater />,
 }));

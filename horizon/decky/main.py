@@ -1,4 +1,4 @@
-"""Decky backend for the Horizon overlay.
+"""Decky backend for DeckLevel (the motion-sickness horizon overlay).
 
 Runs the two parts of the overlay while Game Mode is up:
   bin/gyro_to_mangohud.py  reads the Deck's motion sensors and writes the
@@ -149,7 +149,7 @@ def _write_style(style):
     r, g, b = style["color"]
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        f.write("# Horizon overlay look, set from the Decky plugin.\n")
+        f.write("# DeckLevel look, set from the Decky plugin.\n")
         f.write(f"color={r},{g},{b}\n")
         f.write(f"opacity={style['opacity']}\n")
     if os.geteuid() == 0:
@@ -224,14 +224,14 @@ class Plugin:
         self.lock = asyncio.Lock()
         await self._disable_legacy_services()
         self.task = asyncio.get_event_loop().create_task(self._supervise())
-        decky.logger.info("Horizon overlay plugin loaded")
+        decky.logger.info("DeckLevel plugin loaded")
 
     async def _unload(self):
         self.task.cancel()
         async with self.lock:
             await self.overlay.stop()
             await self.gyro.stop()
-        decky.logger.info("Horizon overlay plugin unloaded")
+        decky.logger.info("DeckLevel plugin unloaded")
 
     async def _uninstall(self):
         pass

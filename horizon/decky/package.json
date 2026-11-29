@@ -1,7 +1,7 @@
 {
-  "name": "horizon-overlay",
+  "name": "decklevel",
   "version": "1.1.0",
-  "description": "Quick Access controls for the car-sickness horizon overlay",
+  "description": "DeckLevel: a motion-sickness horizon overlay for the Steam Deck",
   "type": "module",
   "scripts": {
     "build": "rollup -c"

@@ -1,9 +1,9 @@
 #!/bin/bash
-# Build a self-contained Horizon plugin zip for sharing.
+# Build a self-contained DeckLevel plugin zip for sharing.
 #
 #   horizon/decky/build-release.sh
 #
-# Produces horizon/decky/out/Horizon.zip, which installs from Decky's
+# Produces horizon/decky/out/DeckLevel.zip, which installs from Decky's
 # developer settings ("Install plugin from URL" / "from ZIP"). The zip has
 # everything the plugin needs: the panel, its Python backend, the gyro
 # script and the overlay program.
@@ -17,7 +17,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 BOX=horizon-deb12
 JS_BOX=mangobuild
-NAME=Horizon
+NAME=DeckLevel
 OUT="$HERE/out"
 STAGE="$OUT/$NAME"
 IMGUI=$(ls -d "$REPO"/subprojects/imgui-*/ | head -1)
