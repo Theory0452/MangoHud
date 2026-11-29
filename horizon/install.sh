@@ -134,11 +134,26 @@ install_decky_plugin() {
         { command -v pnpm >/dev/null || sudo pacman -S --noconfirm --needed nodejs pnpm >/dev/null; } &&
         pnpm install --reporter=silent && pnpm build >/dev/null"
     local dest="$plugins/$DECKY_PLUGIN"
-    rm -rf "$dest"
-    mkdir -p "$dest"
-    cp -r "$REPO/horizon/decky/dist" "$dest/"
+    local stage
+    stage=$(mktemp -d)
+    cp -r "$REPO/horizon/decky/dist" "$stage/"
     cp "$REPO/horizon/decky/main.py" "$REPO/horizon/decky/plugin.json" \
-       "$REPO/horizon/decky/package.json" "$dest/"
+       "$REPO/horizon/decky/package.json" "$stage/"
+    if diff -rq "$stage" "$dest" >/dev/null 2>&1; then
+        rm -rf "$stage"
+        echo "Decky plugin unchanged, leaving $dest as is."
+        return
+    fi
+    # Decky makes plugin folders root-owned once it has loaded them.
+    local as_root=""
+    if [ ! -w "$plugins" ] || { [ -e "$dest" ] && [ ! -O "$dest" ]; }; then
+        echo "Decky's plugin folder is owned by root; sudo is needed to update it."
+        as_root="sudo"
+    fi
+    $as_root rm -rf "$dest"
+    $as_root mkdir -p "$dest"
+    $as_root cp -r "$stage/." "$dest/"
+    rm -rf "$stage"
     echo "Installed to $dest (restart Decky or Game Mode to load it)."
 }
 

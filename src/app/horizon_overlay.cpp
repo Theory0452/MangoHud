@@ -20,11 +20,21 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 
+#include <drm/drm.h>
+#include <drm/drm_mode.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "../horizon.h"
 
@@ -39,12 +49,110 @@ static void set_cardinal(Display* dpy, Window win, const char* name, uint32_t va
 }
 
 // Size of the whole X screen (gamescope's output inside its Xwayland).
+// Asks the X server every time: DisplayWidth()/DisplayHeight() only
+// return the size from when we connected, and gamescope can resize its
+// Xwayland after this service has started.
 static void screen_size(Display* dpy, int& w, int& h)
 {
-    int scr = DefaultScreen(dpy);
-    w = DisplayWidth(dpy, scr);
-    h = DisplayHeight(dpy, scr);
-    if (w <= 0 || h <= 0) { w = 1280; h = 800; }
+    Window root;
+    int x, y;
+    unsigned int rw = 0, rh = 0, border, depth;
+    if (XGetGeometry(dpy, DefaultRootWindow(dpy), &root, &x, &y, &rw, &rh, &border, &depth)
+        && rw > 0 && rh > 0) {
+        w = static_cast<int>(rw);
+        h = static_cast<int>(rh);
+    } else {
+        w = 1280;
+        h = 800;
+    }
+}
+
+// Size of the picture gamescope actually sends to the display.
+//
+// Gamescope draws external overlays pixel for pixel (scale 1, from the
+// top-left corner), and the overlay's contents can't extend past Steam's
+// X screen. So when Steam's X screen is smaller than the display (e.g.
+// Steam UI at 1080p on a 1440p monitor) the overlay only covers the
+// top-left part, whatever size the window is. This is only used to log
+// that mismatch.
+//
+// Reads the active display mode straight from the kernel (read-only DRM
+// queries, no DRM master needed). HORIZON_OUTPUT_SIZE=WxH overrides it.
+static bool output_size(int& w, int& h)
+{
+    if (const char* env = getenv("HORIZON_OUTPUT_SIZE")) {
+        int ew, eh;
+        if (sscanf(env, "%dx%d", &ew, &eh) == 2 && ew > 0 && eh > 0) {
+            w = ew;
+            h = eh;
+            return true;
+        }
+    }
+    static int fd = -2;
+    if (fd == -2) {
+        fd = -1;
+        for (int i = 0; i < 4 && fd < 0; i++) {
+            std::string path = "/dev/dri/card" + std::to_string(i);
+            int f = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+            if (f < 0)
+                continue;
+            drm_mode_card_res res {};
+            if (ioctl(f, DRM_IOCTL_MODE_GETRESOURCES, &res) == 0 && res.count_crtcs > 0)
+                fd = f;
+            else
+                close(f);
+        }
+    }
+    if (fd < 0)
+        return false;
+
+    drm_mode_card_res res {};
+    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) != 0 || res.count_crtcs == 0)
+        return false;
+    std::vector<uint32_t> crtcs(res.count_crtcs);
+    res = {};
+    res.count_crtcs = static_cast<uint32_t>(crtcs.size());
+    res.crtc_id_ptr = reinterpret_cast<uintptr_t>(crtcs.data());
+    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) != 0)
+        return false;
+
+    // Gamescope drives one display; if several are lit, take the biggest.
+    int best_w = 0, best_h = 0;
+    for (uint32_t i = 0; i < res.count_crtcs && i < crtcs.size(); i++) {
+        drm_mode_crtc crtc {};
+        crtc.crtc_id = crtcs[i];
+        if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &crtc) != 0 || !crtc.mode_valid)
+            continue;
+        int mw = crtc.mode.hdisplay, mh = crtc.mode.vdisplay;
+        if (mh > mw)  // the Deck's panel is mounted sideways; gamescope rotates it
+            std::swap(mw, mh);
+        if (mw * mh > best_w * best_h) {
+            best_w = mw;
+            best_h = mh;
+        }
+    }
+    if (best_w <= 0 || best_h <= 0)
+        return false;
+    w = best_w;
+    h = best_h;
+    return true;
+}
+
+// The overlay window always matches Steam's X screen (see above).
+static void overlay_size(Display* dpy, int& w, int& h)
+{
+    screen_size(dpy, w, h);
+}
+
+static void log_sizes(int w, int h)
+{
+    int ow, oh;
+    if (output_size(ow, oh) && (ow != w || oh != h))
+        fprintf(stderr, "horizon-overlay: X screen %dx%d, display %dx%d: "
+                "gamescope only shows the overlay on the top-left %dx%d\n",
+                w, h, ow, oh, w, h);
+    else
+        fprintf(stderr, "horizon-overlay: X screen %dx%d\n", w, h);
 }
 
 int main()
@@ -72,8 +180,10 @@ int main()
 
     Display* dpy = glfwGetX11Display();
     int width = 1280, height = 800;
-    if (dpy)
-        screen_size(dpy, width, height);
+    if (dpy) {
+        overlay_size(dpy, width, height);
+        log_sizes(width, height);
+    }
 
     GLFWwindow* window = glfwCreateWindow(width, height, "horizon-overlay", nullptr, nullptr);
     if (!window) {
@@ -107,10 +217,12 @@ int main()
         if (dpy && now - last_size_check > std::chrono::seconds(2)) {
             last_size_check = now;
             int w, h;
-            screen_size(dpy, w, h);
+            overlay_size(dpy, w, h);
             if (w != width || h != height) {
+                log_sizes(w, h);
                 width = w;
                 height = h;
+                glfwSetWindowPos(window, 0, 0);
                 glfwSetWindowSize(window, width, height);
             }
         }

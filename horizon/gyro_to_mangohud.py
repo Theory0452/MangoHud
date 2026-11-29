@@ -22,6 +22,7 @@
 # (/dev/hidraw*), because SDL can't open the built-in controller while
 # Steam is running. No extra Python packages are needed.
 import errno
+import fcntl
 import glob
 import math
 import os
@@ -43,6 +44,15 @@ VALVE_VID = 0x28DE
 DECK_PID = 0x1205
 DECK_STATE_REPORT = 9     # report type that carries the IMU data
 IMU_OFFSET = 24           # accel X,Y,Z then gyro X,Y,Z as little-endian int16
+
+# Feature report that turns the IMU on. Steam switches the motion sensors
+# off whenever nothing it's running uses gyro (e.g. during most games), and
+# only turns them back on for its own menus. SDL sends the same report when
+# a game asks for gyro.
+ID_SET_SETTINGS_VALUES = 0x87
+SETTING_IMU_MODE = 0x30
+IMU_SEND_RAW_ACCEL_AND_GYRO = 0x08 | 0x10
+IMU_REASSERT_SECONDS = 2.0   # re-send this often in case Steam turns it off
 
 ACCEL_PER_G = 16384.0                        # +/-2 g full scale
 GYRO_TO_RAD = (2000.0 / 32768.0) * math.pi / 180.0   # +/-2000 deg/s full scale
@@ -88,10 +98,13 @@ def find_deck_hidraw():
             continue
         dev = '/dev/' + os.path.basename(node)
         try:
-            fd = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
-        except OSError as e:
-            print(f"Can't open {dev}: {e}")
-            continue
+            fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK)
+        except OSError:
+            try:  # can still read, just not switch the IMU on
+                fd = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError as e:
+                print(f"Can't open {dev}: {e}")
+                continue
         # Several hidraw nodes belong to the Deck; keep the one that
         # actually sends state reports.
         deadline = time.time() + 1.0
@@ -104,6 +117,35 @@ def find_deck_hidraw():
                     return fd
         os.close(fd)
     return None
+
+
+_imu_last_sent = 0.0
+_imu_warned = False
+
+def enable_imu(fd, force=False):
+    """Ask the controller to stream accelerometer + gyro data.
+
+    Rate-limited; force=True sends right away (used when the sensors
+    are found switched off).
+    """
+    global _imu_last_sent, _imu_warned
+    now = time.monotonic()
+    if not force and now - _imu_last_sent < IMU_REASSERT_SECONDS:
+        return
+    if force and now - _imu_last_sent < 0.2:
+        return
+    _imu_last_sent = now
+    report = bytearray(65)  # report ID 0, then the HID payload
+    report[1:6] = bytes([ID_SET_SETTINGS_VALUES, 3, SETTING_IMU_MODE,
+                         IMU_SEND_RAW_ACCEL_AND_GYRO & 0xFF,
+                         IMU_SEND_RAW_ACCEL_AND_GYRO >> 8])
+    HIDIOCSFEATURE = (3 << 30) | (len(report) << 16) | (ord('H') << 8) | 0x06
+    try:
+        fcntl.ioctl(fd, HIDIOCSFEATURE, report)
+    except OSError as e:
+        if not _imu_warned:
+            print(f"Can't switch the motion sensors on: {e}")
+            _imu_warned = True
 
 
 def read_samples(fd):
@@ -126,6 +168,11 @@ def read_samples(fd):
         if len(data) < IMU_OFFSET + 12 or data[2] != DECK_STATE_REPORT:
             continue
         ax, ay, az, gx, gy, gz = struct.unpack_from('<6h', data, IMU_OFFSET)
+        if ax == ay == az == 0:
+            # Sensors are switched off (gravity never reads exactly zero):
+            # turn them back on and skip this sample.
+            enable_imu(fd, force=True)
+            continue
         accel = (ax / ACCEL_PER_G, az / ACCEL_PER_G, -ay / ACCEL_PER_G)
         gyro = (gx * GYRO_TO_RAD, gz * GYRO_TO_RAD, -gy * GYRO_TO_RAD)
         samples.append((accel, gyro))
@@ -152,8 +199,18 @@ try:
 
     # Average the sensors while the Deck is held still: this gives the
     # starting "up" direction and the gyro's resting offset (bias).
+    enable_imu(fd, force=True)
     read_samples(fd)  # discard anything queued before calibration
     accel_sum, gyro_sum, count = (0, 0, 0), (0, 0, 0), 0
+    # Wait (up to 10 s) for real sensor data before starting the clock,
+    # so calibration never averages switched-off zeros.
+    give_up = time.monotonic() + 10.0
+    while not count and time.monotonic() < give_up:
+        select.select([fd], [], [], 0.1)
+        for accel, gyro in read_samples(fd):
+            accel_sum = add(accel_sum, accel)
+            gyro_sum = add(gyro_sum, gyro)
+            count += 1
     deadline = time.monotonic() + CALIBRATION_SECONDS
     while time.monotonic() < deadline:
         select.select([fd], [], [], 0.1)
@@ -204,6 +261,7 @@ try:
 
     last_time = time.monotonic()
     while True:
+        enable_imu(fd)  # keep the sensors on even if Steam turns them off
         samples = read_samples(fd)
         now = time.monotonic()
         elapsed = now - last_time
