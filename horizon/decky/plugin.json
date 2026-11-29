@@ -5,7 +5,7 @@
   "api_version": 1,
   "publish": {
     "tags": ["accessibility", "motion sickness"],
-    "description": "KineStop-style car-sickness horizon on top of every game, driven by the Steam Deck's motion sensors.",
+    "description": "A motion-sickness horizon drawn on top of every game, driven by the Steam Deck's motion sensors.",
     "image": ""
   }
 }

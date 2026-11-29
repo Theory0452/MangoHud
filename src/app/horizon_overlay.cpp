@@ -162,9 +162,9 @@ int main()
 
     // Gamescope's external overlays are X11 windows on its Xwayland, so never
     // let GLFW pick Wayland (e.g. from a stale WAYLAND_DISPLAY).
-#ifdef GLFW_PLATFORM_X11
-    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
-#endif
+    // (Numeric values so this also builds against GLFW 3.3 headers; GLFW
+    // 3.3 at runtime just ignores the unknown hint.)
+    glfwInitHint(0x00050003 /* GLFW_PLATFORM */, 0x00060004 /* GLFW_PLATFORM_X11 */);
     if (!glfwInit()) {
         fprintf(stderr, "horizon-overlay: glfwInit failed (is DISPLAY set?)\n");
         return 1;

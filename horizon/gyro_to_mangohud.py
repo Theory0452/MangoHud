@@ -29,6 +29,7 @@ import os
 import select
 import signal
 import struct
+import sys
 import time
 
 # Stop cleanly on Ctrl+C or SIGTERM (sent by horizon-launch when the game
@@ -66,6 +67,9 @@ CALIBRATION_SECONDS = 3.0
 UPDATE_HZ = 60
 
 OUT_PATH = '/tmp/mangohud_custom'
+# The live status line is for watching in a terminal; skip it when the
+# output goes to a log (systemd journal, Decky plugin log).
+SHOW_STATUS = sys.stdout.isatty()
 TMP_PATH = '/tmp/mangohud_custom.tmp'
 
 
@@ -323,10 +327,11 @@ try:
                         f"UX:{ux:.4f} UY:{uy:.4f} UZ:{uz:.4f}")
             os.replace(TMP_PATH, OUT_PATH)
 
-            print(f"Pitch: {rel_pitch:6.1f}  Roll: {rel_roll:6.1f}  "
-                  f"Side: {lateral_g:+.2f}g  Fwd: {forward_g:+.2f}g  "
-                  f"Heading: {yaw_deg:5.1f}  {horizon}   ",
-                  end='\r')
+            if SHOW_STATUS:
+                print(f"Pitch: {rel_pitch:6.1f}  Roll: {rel_roll:6.1f}  "
+                      f"Side: {lateral_g:+.2f}g  Fwd: {forward_g:+.2f}g  "
+                      f"Heading: {yaw_deg:5.1f}  {horizon}   ",
+                      end='\r')
 
         time.sleep(1 / UPDATE_HZ)
 except KeyboardInterrupt:

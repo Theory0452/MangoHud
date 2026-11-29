@@ -1,19 +1,144 @@
 import {
   ButtonItem,
+  DialogButton,
+  Focusable,
   PanelSection,
   PanelSectionRow,
+  SliderField,
   ToggleField,
   staticClasses,
 } from "@decky/ui";
 import { callable, definePlugin, toaster } from "@decky/api";
-import { useEffect, useState } from "react";
-import { FaWater } from "react-icons/fa";
+import { useEffect, useRef, useState } from "react";
+import { FaCheck, FaWater } from "react-icons/fa";
 
-type Status = { installed: boolean; running: boolean; enabled: boolean };
+type Status = { installed: boolean; running: boolean; enabled: boolean; game_mode: boolean };
+type RGB = [number, number, number];
+type Style = { color: RGB; opacity: number };
 
 const getStatus = callable<[], Status>("get_status");
 const setEnabled = callable<[enabled: boolean], Status>("set_enabled");
 const recalibrate = callable<[], boolean>("recalibrate");
+const getStyle = callable<[], Style>("get_style");
+const setStyle = callable<[color: RGB | null, opacity: number | null], Style>("set_style");
+
+// First one is the default (KineStop's teal); keep in sync with main.py.
+const PRESETS: { name: string; color: RGB }[] = [
+  { name: "Teal", color: [0, 144, 165] },
+  { name: "Blue", color: [40, 110, 255] },
+  { name: "Green", color: [40, 190, 90] },
+  { name: "Yellow", color: [240, 200, 0] },
+  { name: "Orange", color: [255, 130, 0] },
+  { name: "Red", color: [230, 50, 50] },
+  { name: "Purple", color: [160, 90, 255] },
+  { name: "White", color: [235, 235, 235] },
+];
+const DEFAULT_OPACITY = 77;
+
+const sameColor = (a: RGB, b: RGB) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+const css = (c: RGB) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+
+function LookSection() {
+  const [style, setStyleState] = useState<Style | null>(null);
+  const [failed, setFailed] = useState(false);
+  const saveTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    getStyle()
+      .then(setStyleState)
+      .catch(() => setFailed(true));
+    return () => window.clearTimeout(saveTimer.current);
+  }, []);
+
+  if (failed) {
+    return (
+      <PanelSection title="Look">
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", opacity: 0.7 }}>
+            Couldn't load the colour settings. Restart Decky (or Game Mode)
+            so it loads the updated plugin.
+          </div>
+        </PanelSectionRow>
+      </PanelSection>
+    );
+  }
+  if (!style) return null;
+
+  const pickColor = async (color: RGB) => {
+    setStyleState({ ...style, color });
+    setStyleState(await setStyle(color, null));
+  };
+
+  // The slider fires continuously while dragging: update the label at
+  // once, save shortly after it stops moving.
+  const changeOpacity = (opacity: number) => {
+    setStyleState({ ...style, opacity });
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => setStyle(null, opacity), 150);
+  };
+
+  const reset = async () => {
+    window.clearTimeout(saveTimer.current);
+    setStyleState(await setStyle(PRESETS[0].color, DEFAULT_OPACITY));
+  };
+
+  const current = PRESETS.find((p) => sameColor(p.color, style.color));
+
+  return (
+    <PanelSection title="Look">
+      <PanelSectionRow>
+        <div style={{ fontSize: "14px", marginBottom: "6px" }}>
+          Colour: {current ? current.name : "Custom"}
+        </div>
+        <Focusable
+          flow-children="right"
+          style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px" }}
+        >
+          {PRESETS.map((p) => {
+            const selected = sameColor(p.color, style.color);
+            return (
+              <DialogButton
+                key={p.name}
+                onClick={() => pickColor(p.color)}
+                aria-label={p.name}
+                style={{
+                  minWidth: 0,
+                  height: "36px",
+                  padding: 0,
+                  background: css(p.color),
+                  border: selected ? "3px solid white" : "3px solid transparent",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: p.name === "White" || p.name === "Yellow" ? "black" : "white",
+                }}
+              >
+                {selected ? <FaCheck /> : null}
+              </DialogButton>
+            );
+          })}
+        </Focusable>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <SliderField
+          label="Opacity"
+          value={style.opacity}
+          min={10}
+          max={100}
+          step={5}
+          showValue
+          valueSuffix="%"
+          onChange={changeOpacity}
+        />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={reset}>
+          Reset to default look
+        </ButtonItem>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
 
 function Content() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -70,8 +195,8 @@ function Content() {
       <PanelSection title="Horizon">
         <PanelSectionRow>
           <div>
-            The horizon overlay isn't installed. In desktop mode, run
-            horizon/install.sh from the MangoHud repo.
+            The overlay program is missing from the plugin folder. Reinstall
+            the Horizon plugin.
           </div>
         </PanelSectionRow>
       </PanelSection>
@@ -84,11 +209,14 @@ function Content() {
       ? `Calibrating... hold still (${countdown})`
       : status.running
         ? "Running"
-        : status.enabled
-          ? "Starting..."
-          : "Off";
+        : !status.enabled
+          ? "Off"
+          : status.game_mode
+            ? "Starting..."
+            : "On - runs in Game Mode";
 
   return (
+    <>
     <PanelSection title="Horizon">
       <PanelSectionRow>
         <ToggleField
@@ -116,6 +244,8 @@ function Content() {
         </div>
       </PanelSectionRow>
     </PanelSection>
+    <LookSection />
+    </>
   );
 }
 

@@ -25,14 +25,87 @@
 #include <cstdlib>
 #include <cstring>
 #include <imgui.h>
+#include <string>
+#include <sys/stat.h>
+
+// ---- colour & opacity (set from the Decky plugin) ---------------------
+// ~/.config/horizon-overlay/style.conf, e.g.
+//   color=0,144,165     R,G,B (0-255) for the dots and the water
+//   opacity=75          dot opacity in percent; the water keeps the same
+//                       proportion (about a third of the dots)
+// Re-read whenever it changes, so edits show up live.
+struct HorizonStyle {
+    int r = 0, g = 144, b = 165;  // KineStop teal
+    int opacity = 77;             // 196/255, KineStop's look
+};
+
+static std::string style_path()
+{
+    if (const char* p = getenv("HORIZON_STYLE_FILE"); p && *p)
+        return p;
+    if (const char* x = getenv("XDG_CONFIG_HOME"); x && *x)
+        return std::string(x) + "/horizon-overlay/style.conf";
+    if (const char* h = getenv("HOME"); h && *h)
+        return std::string(h) + "/.config/horizon-overlay/style.conf";
+    return "";
+}
+
+static const HorizonStyle& current_style()
+{
+    static HorizonStyle style;
+    static const std::string path = style_path();
+    static auto last_check = std::chrono::steady_clock::time_point{};
+    static struct timespec last_mtime {};
+    static off_t last_size = -1;
+
+    auto now = std::chrono::steady_clock::now();
+    if (path.empty() || now - last_check < std::chrono::milliseconds(500))
+        return style;
+    last_check = now;
+
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0) {
+        if (last_size != -1)
+            style = HorizonStyle{};  // file removed: back to defaults
+        last_size = -1;
+        return style;
+    }
+    if (st.st_size == last_size && st.st_mtim.tv_sec == last_mtime.tv_sec &&
+        st.st_mtim.tv_nsec == last_mtime.tv_nsec)
+        return style;
+    last_size = st.st_size;
+    last_mtime = st.st_mtim;
+
+    HorizonStyle s;
+    if (FILE* f = fopen(path.c_str(), "r")) {
+        char line[128];
+        while (fgets(line, sizeof(line), f)) {
+            int r, g, b, o;
+            if (sscanf(line, " color = %d , %d , %d", &r, &g, &b) == 3) {
+                s.r = std::clamp(r, 0, 255);
+                s.g = std::clamp(g, 0, 255);
+                s.b = std::clamp(b, 0, 255);
+            } else if (sscanf(line, " opacity = %d", &o) == 1) {
+                s.opacity = std::clamp(o, 0, 100);
+            }
+        }
+        fclose(f);
+    }
+    style = s;
+    return style;
+}
 
 bool render_horizon_overlay()
 {
     // ---- look & feel ------------------------------------------------
-    // One teal for everything, as in KineStop. Colors are R, G, B, A
-    // (0-255); lower A = more see-through.
-    const ImU32 dot_color         = IM_COL32(0, 144, 165, 196);
-    const ImU32 water_color       = IM_COL32(0, 144, 165, 62);  // at the surface; fades to 0 at the screen bottom
+    // One colour for everything, as in KineStop (teal by default; see
+    // style.conf above). Lower alpha = more see-through.
+    const HorizonStyle& style = current_style();
+    const float dot_alpha = 255.0f * style.opacity / 100.0f;
+    const ImU32 dot_color   = IM_COL32(style.r, style.g, style.b, (int)(dot_alpha + 0.5f));
+    // At the surface; fades to 0 at the screen bottom. KineStop's water
+    // is 62/196 as opaque as its dots.
+    const ImU32 water_color = IM_COL32(style.r, style.g, style.b, (int)(dot_alpha * 62.0f / 196.0f + 0.5f));
     // Sizes are fractions of the screen's short side (its height on the
     // Deck), as seen when the Deck is level.
     const float col_spacing_frac  = 0.19f;   // distance between dots in a row

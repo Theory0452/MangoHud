@@ -138,7 +138,11 @@ install_decky_plugin() {
     stage=$(mktemp -d)
     cp -r "$REPO/horizon/decky/dist" "$stage/"
     cp "$REPO/horizon/decky/main.py" "$REPO/horizon/decky/plugin.json" \
-       "$REPO/horizon/decky/package.json" "$stage/"
+       "$REPO/horizon/decky/package.json" "$REPO/horizon/decky/LICENSE" "$stage/"
+    # The plugin runs these itself (and switches off the systemd services
+    # above while it's installed).
+    mkdir -p "$stage/bin"
+    cp "$PREFIX/bin/horizon-overlay" "$REPO/horizon/gyro_to_mangohud.py" "$stage/bin/"
     if diff -rq "$stage" "$dest" >/dev/null 2>&1; then
         rm -rf "$stage"
         echo "Decky plugin unchanged, leaving $dest as is."
@@ -154,7 +158,13 @@ install_decky_plugin() {
     $as_root mkdir -p "$dest"
     $as_root cp -r "$stage/." "$dest/"
     rm -rf "$stage"
-    echo "Installed to $dest (restart Decky or Game Mode to load it)."
+    # Decky keeps an already-loaded plugin's old backend running, so
+    # restart it to load the new one.
+    if systemctl is-active --quiet plugin_loader.service; then
+        echo "Restarting Decky so it loads the new plugin..."
+        sudo systemctl restart plugin_loader.service
+    fi
+    echo "Installed to $dest."
 }
 
 if [ "${1:-}" = "--uninstall" ]; then
